@@ -1,0 +1,83 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#f4f6fa"><meta name="apple-mobile-web-app-capable" content="yes"><title>Mis Finanzas 2027</title><link rel="manifest" href="manifest.webmanifest"><style>
+*{box-sizing:border-box}body{margin:0;padding:18px 14px 35px;background:#f4f6fa;color:#172033;font:15px -apple-system,BlinkMacSystemFont,sans-serif;max-width:760px;margin:auto}h1{font-size:26px;margin:4px 0}h2{font-size:18px}.muted{color:#687386;font-size:12px}.tabs{display:flex;gap:6px;overflow:auto;margin:16px 0}.tabs button{white-space:nowrap}.card{background:white;border:1px solid #e3e8ef;border-radius:15px;padding:14px;margin:10px 0}.grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}.metric{font-size:21px;font-weight:750;margin-top:5px}.green{color:#16845b}.blue{color:#3157a4}button{border:0;border-radius:10px;background:#3157a4;color:white;padding:10px 13px;font-weight:650}button.secondary{background:#e9eef6;color:#24324a}.tab.active{background:#172f65}.panel{display:none}.panel.active{display:block}label{display:block;color:#687386;font-size:12px;margin:10px 0 5px}input,select{width:100%;padding:11px;border:1px solid #d7deea;border-radius:9px;background:white;font:inherit}.row{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid #edf0f4}.row:last-child{border:0}.note{background:#fff6e4;border:1px solid #f0dfb9;padding:11px;border-radius:10px;font-size:12px;line-height:1.45}.pill{font-size:11px;border-radius:20px;padding:4px 8px;background:#edf1f7}.ok{background:#e5f5ed;color:#16724f}.warn{background:#fff1d9;color:#895600}.item{padding:10px 0;border-bottom:1px solid #edf0f4}.item:last-child{border:0}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+</style></head><body>
+<div class="muted">CONTROL PERSONAL · DICIEMBRE 2026 / 2027</div><h1>Mis Finanzas</h1><div class="muted">Ingresos, deudas, ahorro y prioridades de pago.</div>
+<nav class="tabs"><button class="tab active" data-id="home">Resumen</button><button class="tab secondary" data-id="moves">Movimientos</button><button class="tab secondary" data-id="debts">Deudas</button><button class="tab secondary" data-id="plan">Plan de pagos</button><button class="tab secondary" data-id="backup">Respaldo</button></nav>
+<section id="home" class="panel active"><div class="grid">
+<div class="card"><div class="muted">Ingresos confirmados</div><div class="metric green" id="confirmed">$0</div></div>
+<div class="card"><div class="muted">Ingresos probables</div><div class="metric blue" id="probable">$0</div></div>
+<div class="card"><div class="muted">Deuda estimada</div><div class="metric" id="totalDebt">$0</div></div>
+<div class="card"><div class="muted">Fondo de emergencia</div><div class="metric" id="emergency">$0</div><div class="muted">Meta configurable</div></div></div>
+<div class="card"><h2>Objetivos</h2><div class="row"><span>Infonavit semanal actual</span><b>Por registrar</b></div><div class="row"><span>Meta de liquidación</span><b>Febrero 2027</b></div><div class="row"><span>Renta inmueble</span><b>Por registrar</b></div><div class="note">Los ingresos probables no cuentan como dinero disponible hasta registrar el depósito real.</div></div>
+<div class="card"><h2>Ingresos previstos</h2><div id="incomeList"></div></div></section>
+<section id="moves" class="panel"><div class="card"><h2>Registrar movimiento</h2><form id="moveForm">
+<label>Tipo</label><select id="type"><option value="income">Ingreso recibido</option><option value="expense">Gasto</option><option value="debtpay">Abono a deuda</option><option value="saving">Ahorro / fondo emergencia</option></select>
+<label>Concepto</label><input id="concept" required placeholder="Ej. Nómina semana 49">
+<label>Importe MXN</label><input id="amount" type="number" min=".01" step=".01" required>
+<label>Fecha</label><input id="date" type="date" required>
+<label>Nota (opcional)</label><input id="note">
+<div class="actions"><button>Guardar movimiento</button></div></form></div><div class="card"><h2>Historial</h2><div id="history"></div></div></section>
+<section id="debts" class="panel"><div class="card"><h2>Agregar / actualizar deuda</h2><form id="debtForm">
+<label>Acreedor</label><input id="dn" required placeholder="Banco o acreedor">
+<label>Saldo actual</label><input id="db" type="number" min="0" step=".01" required>
+<label>Tasa anual (%)</label><input id="dr" type="number" min="0" step=".01" placeholder="Si la conoces">
+<label>Pago mínimo o descuento semanal</label><input id="dp" type="number" min="0" step=".01">
+<label>Fecha límite (opcional)</label><input id="dd" type="date">
+<label>Tipo</label><select id="dk"><option value="credit">Tarjeta / crédito</option><option value="infonavit">Infonavit</option><option value="other">Otra deuda</option></select><div class="actions"><button>Guardar deuda</button></div></form></div><div class="card"><h2>Deudas</h2><div id="debtList"></div></div></section>
+<section id="plan" class="panel"><div class="card"><h2>Prioridad recomendada</h2><div class="note">Regla inicial: mantener pagos obligatorios al corriente; reservar el monto de liquidación de Infonavit para la meta de febrero; después dirigir excedentes a la deuda con mayor tasa. Si no conocemos las tasas, la prioridad de tarjetas queda provisional.</div><div id="priorities"></div></div>
+<div class="card"><h2>Distribuir dinero disponible</h2><label>Dinero recibido y disponible (no incluyas ingresos probables)</label><input id="avail" type="number" min="0" value="0"><label>Meta fondo emergencia</label><input id="goal" type="number" value="30000"><label>Saldo actual fondo emergencia</label><input id="fund" type="number" value="0"><button id="calc">Calcular asignación</button><div id="allocation"></div></div></section>
+<section id="backup" class="panel"><div class="card"><h2>Respaldo para iCloud Drive</h2><p class="muted">Exporta el archivo JSON y guárdalo desde Archivos en iCloud Drive. Para recuperar tus datos, importa ese archivo.</p><div class="actions"><button id="export">Exportar respaldo</button><button class="secondary" id="import">Importar respaldo</button><input id="file" type="file" accept="application/json" hidden></div><p class="muted" id="status"></p></div><div class="card"><h2>Datos configurados</h2><div class="row"><span>Salario</span><b>Semanal · importe neto por registrar</b></div><div class="row"><span>Renta</span><b>Por registrar</b></div><div class="row"><span>Fondo emergencia objetivo</span><b>Configurable</b></div></div></section>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const KEY = 'finanzas2027_v2';
+  const fmt = n => new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'}).format(Number(n)||0);
+  const today = () => { const d=new Date(); return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10); };
+  const initial = () => ({incomes:[],debts:[],moves:[],fund:0,goal:30000});
+  let s; try { s=JSON.parse(localStorage.getItem(KEY))||initial(); } catch(e) { s=initial(); }
+  const esc = t => String(t ?? '').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const save = () => { localStorage.setItem(KEY,JSON.stringify(s)); render(); };
+  function showPanel(id) {
+    document.querySelectorAll('.tab').forEach(b=>{const a=b.dataset.id===id;b.classList.toggle('active',a);b.classList.toggle('secondary',!a);b.setAttribute('aria-selected',String(a));});
+    document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active',p.id===id));
+    window.scrollTo({top:0,behavior:'smooth'});
+  }
+  function priority() {
+    const a=[...s.debts].sort((x,y)=>x.kind==='infonavit'?-1:y.kind==='infonavit'?1:(y.rate??-1)-(x.rate??-1)||x.balance-y.balance);
+    $('priorities').innerHTML=a.map((x,i)=>`<div class="row"><span><b>${i+1}. ${esc(x.name)}</b><br><small class="muted">${x.kind==='infonavit'?'Prioridad estratégica: febrero 2027':x.rate==null?'Tasa pendiente para ordenar por costo':'Tasa anual '+x.rate+'%'}</small></span><b>${fmt(x.balance)}</b></div>`).join('')||'<p class="muted">Agrega tus deudas para calcular prioridades.</p>';
+  }
+  function render() {
+    $('confirmed').textContent=fmt(s.incomes.filter(x=>x.status==='confirmed').reduce((a,x)=>a+(+x.amount||0),0));
+    $('probable').textContent=fmt(s.incomes.filter(x=>x.status==='probable').reduce((a,x)=>a+(+x.amount||0),0));
+    $('totalDebt').textContent=fmt(s.debts.reduce((a,x)=>a+(+x.balance||0),0)); $('emergency').textContent=fmt(s.fund);
+    $('incomeList').innerHTML=s.incomes.map(x=>`<div class="row"><span>${esc(x.name)}<br><small class="muted">${esc(x.note||'')}</small></span><span><b>${fmt(x.amount)}</b><br><span class="pill ${x.status==='confirmed'?'ok':'warn'}">${x.status==='confirmed'?'Confirmado':'Probable'}</span></span></div>`).join('')||'<p class="muted">Registra tus ingresos en Movimientos.</p>';
+    $('debtList').innerHTML=s.debts.map(x=>`<div class="item"><b>${esc(x.name)} · ${fmt(x.balance)}</b><div class="muted">Tasa: ${x.rate==null?'pendiente':x.rate+'%'} · Pago registrado: ${fmt(x.payment)}</div><div class="actions"><button type="button" class="secondary" data-edit="${x.id}">Editar</button><button type="button" class="secondary" data-pay="${x.id}">Registrar abono</button></div></div>`).join('')||'<p class="muted">Todavía no has registrado deudas.</p>';
+    $('history').innerHTML=s.moves.length?s.moves.slice().reverse().map(x=>`<div class="item"><b>${esc(x.name)} · ${fmt(x.amount)}</b><div class="muted">${esc(x.date)} · ${esc(x.type)}</div></div>`).join(''):'<div class="muted">Aún no hay movimientos.</div>';
+    priority();
+  }
+  document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>showPanel(b.dataset.id)));
+  $('moveForm').addEventListener('submit',e=>{
+    e.preventDefault(); const x={name:$('concept').value.trim(),amount:+$('amount').value,date:$('date').value,type:$('type').value};
+    if(!x.name||!(x.amount>0)||!x.date)return alert('Revisa concepto, importe y fecha.');
+    s.moves.push(x); if(x.type==='income')s.incomes.push({name:x.name,amount:x.amount,status:'confirmed'}); if(x.type==='saving')s.fund+=x.amount;
+    e.target.reset();$('date').value=today();save();
+  });
+  $('debtForm').addEventListener('submit',e=>{
+    e.preventDefault(); const id=Number(e.target.dataset.id)||Date.now();
+    const x={id,name:$('dn').value.trim(),balance:+$('db').value,rate:$('dr').value===''?null:+$('dr').value,payment:+$('dp').value||0,kind:$('dk').value};
+    if(!x.name)return alert('Escribe el nombre del acreedor.');
+    s.debts=s.debts.some(d=>d.id===id)?s.debts.map(d=>d.id===id?x:d):[...s.debts,x];
+    delete e.target.dataset.id;e.target.reset();save();
+  });
+  $('debtList').addEventListener('click',e=>{
+    const edit=e.target.closest('[data-edit]'),pay=e.target.closest('[data-pay]');
+    if(edit){const x=s.debts.find(d=>d.id===Number(edit.dataset.edit));if(!x)return;$('dn').value=x.name;$('db').value=x.balance;$('dr').value=x.rate??'';$('dp').value=x.payment;$('dk').value=x.kind;$('debtForm').dataset.id=x.id;showPanel('debts');$('dn').focus();}
+    if(pay){const x=s.debts.find(d=>d.id===Number(pay.dataset.pay));if(!x)return;const raw=prompt('Importe del abono a '+x.name);if(raw===null)return;const n=Number(raw);if(!(n>0))return alert('Importe no válido.');x.balance=Math.max(0,x.balance-n);s.moves.push({name:'Abono '+x.name,amount:n,date:today(),type:'debtpay'});save();}
+  });
+  $('calc').addEventListener('click',()=>{s.goal=+$('goal').value;s.fund=+$('fund').value;const av=+$('avail').value||0;const r=Math.min(av,Math.max(0,s.goal-s.fund));$('allocation').innerHTML=`<div class="row"><span>Completar fondo de emergencia</span><b>${fmt(r)}</b></div><div class="row"><span>Resto para deudas</span><b>${fmt(Math.max(0,av-r))}</b></div><p class="muted">Mantén pagos mínimos y verifica saldos oficiales antes de liquidar.</p>`;save();});
+  $('export').addEventListener('click',()=>{const blob=new Blob([JSON.stringify(s,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='respaldo-mis-finanzas-2027.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);$('status').textContent='Exportación preparada. Guarda el archivo en Archivos > iCloud Drive.';});
+  $('import').addEventListener('click',()=>$('file').click());
+  $('file').addEventListener('change',async e=>{try{const f=e.target.files&&e.target.files[0];if(!f)return;const x=JSON.parse(await f.text());if(!Array.isArray(x.debts)||!Array.isArray(x.incomes)||!Array.isArray(x.moves))throw Error();s=x;save();$('status').textContent='Respaldo importado correctamente.';}catch(err){alert('Archivo de respaldo no válido.');}e.target.value='';});
+  $('date').value=today();render();
+})();
+</script></body></html>
