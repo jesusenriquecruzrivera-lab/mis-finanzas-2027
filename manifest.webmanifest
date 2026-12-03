@@ -1,9 +1,0 @@
-{
-  "name": "Mis Finanzas 2027",
-  "short_name": "Finanzas",
-  "start_url": "./",
-  "display": "standalone",
-  "background_color": "#f3f6fc",
-  "theme_color": "#142f63",
-  "icons": []
-}
