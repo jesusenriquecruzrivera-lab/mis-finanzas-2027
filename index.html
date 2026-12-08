@@ -116,7 +116,7 @@ section.tab{display:none}section.tab.on{display:block;animation:fi .2s}@keyframe
  </div>
  <div class="sec"><h2>Datos</h2></div>
  <div class="card"><div class="row tap" id="wipe"><div class="t neg">Borrar todos mis datos</div><div class="v neg">›</div></div></div>
- <p class="sub" style="text-align:center;margin-top:18px">Tus datos viven solo en este teléfono, cifrados con tu PIN (AES-256).<br>Mis Finanzas v7</p>
+ <p class="sub" style="text-align:center;margin-top:18px">Tus datos viven solo en este teléfono, cifrados con tu PIN (AES-256).<br>Mis Finanzas v8</p>
 </section>
 </div>
 
@@ -187,7 +187,22 @@ function extraIncome(y,m){return s.incomes.filter(i=>i.plan!==false).reduce((a,i
 const mExp=e=>(+e.amount||0)*(FREQ[e.freq]?.m||1);
 const expTotal=()=>s.expenses.reduce((a,e)=>a+mExp(e),0);
 const essTotal=()=>s.expenses.filter(e=>e.ess!==false).reduce((a,e)=>a+mExp(e),0);
-const activeDebts=()=>s.debts.filter(d=>+d.balance>0);
+function ymNum(ym){const[y,m]=String(ym).split('-').map(Number);return y*12+(m-1)}
+function nextYM(date){const[y,m]=String(date).split('-').map(Number);const n=y*12+(m-1)+1;return`${Math.floor(n/12)}-${String(n%12+1).padStart(2,'0')}`}
+function curYM(){const d=new Date();return`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`}
+function msiMonthly(it){return +it.monthly||(+it.total/(+it.months||1))}
+// mensualidades pendientes: cuenta el mes actual como pendiente hasta que termina
+function msiLeft(it){const months=+it.months||0,diff=ymNum(curYM())-ymNum(it.first||curYM());return Math.max(0,Math.min(months,months-Math.max(0,diff)))}
+function msiItems(d){return d&&d.kind==='card'?(d.msi||[]):[]}
+function msiPending(d){return msiItems(d).reduce((a,it)=>a+msiMonthly(it)*msiLeft(it),0)}
+function msiDue(d){const c=ymNum(curYM());return msiItems(d).filter(it=>msiLeft(it)>0&&ymNum(it.first)<=c).reduce((a,it)=>a+msiMonthly(it),0)}
+function msiVirtual(){const out=[];s.debts.filter(d=>d.kind==='card').forEach(d=>msiItems(d).forEach(it=>{const left=msiLeft(it),mo=msiMonthly(it);if(left>0)out.push({id:d.id+'#'+it.id,parent:d.id,kind:'msi',name:d.name+' · '+it.name,balance:mo*left,start:+it.total,rate:0,pay:mo,freq:'monthly',left,iva:false,payroll:false,extra:false,priority:false,virtual:true,startIdx:Math.max(0,ymNum(it.first||curYM())-ymNum(curYM()))})}));return out}
+const activeDebts=()=>[...s.debts.filter(d=>+d.balance>0),...msiVirtual()];
+const debtTotal=d=>(+d.balance||0)+msiPending(d);
+const cardList=()=>s.debts.filter(d=>d.kind==='card');
+const PAYL={cash:'Efectivo',debit:'Débito',credit:'Crédito'};
+function payLabel(p){if(!p)return'';if(PAYL[p])return PAYL[p];if(String(p).startsWith('card:')){const d=s.debts.find(x=>x.id===p.slice(5));return d?d.name:'Tarjeta de crédito'}return''}
+function payOpts(){return[['cash','Efectivo'],['debit','Débito'],...cardList().map(d=>['card:'+d.id,d.name]),['credit','Otra de crédito']]}
 const minsCash=()=>activeDebts().filter(d=>!d.payroll).reduce((a,d)=>a+Math.min(mPay(d),+d.balance),0);
 const effRate=d=>(+d.rate||0)*(d.kind==='card'&&d.iva?1.16:1);
 function fundLevels(){const c=s.cfg,base=essTotal()+minsCash();return{min:+c.fundMin>0?+c.fundMin:base,goal:+c.fundGoal>0?+c.fundGoal:base*(+c.goalMonths||3)}}
@@ -208,7 +223,7 @@ function simulate(st,cap){
  const payoff={},months=[];const lump=c.useCash?Math.max(0,(+c.account||0)-(+c.buffer||0)):0;
  for(let i=0;i<600;i++){
   const y=y0+Math.floor((m0+i)/12),m=(m0+i)%12,pays={};let interest=0,cashMins=0,pool=0,saved=0,toDebt=0,deficit=0,regDebt=0,regSave=0;
-  for(const d of debts){if(d.bal<=.005)continue;const it=d.bal*(+d.rate||0)/1200*(d.kind==='card'&&d.iva?1.16:1);d.bal+=it;interest+=it;const p=Math.min(d.bal,mPay(d));d.bal-=p;pays[d.id]=p;if(!d.payroll)cashMins+=p}
+  for(const d of debts){if(d.bal<=.005||(d.startIdx&&i<d.startIdx))continue;const it=d.bal*(+d.rate||0)/1200*(d.kind==='card'&&d.iva?1.16:1);d.bal+=it;interest+=it;const p=Math.min(d.bal,mPay(d));d.bal-=p;pays[d.id]=p;if(!d.payroll)cashMins+=p}
   totInt+=interest;
   const one=oneoffs(y,m),ext=extraIncome(y,m);
   const toSave=v=>{if(v<=0)return;const f=Math.min(v,Math.max(0,L.goal-fund));fund+=f;libre+=v-f;saved+=v};
@@ -356,13 +371,15 @@ function rMovs(){
   let last='',rows='';
   list.forEach(m=>{if(m.date!==last){last=m.date;const d=new Date(m.date+'T12:00');rows+=`<p class="label" style="margin:16px 2px 4px">${d.toLocaleDateString('es-MX',{weekday:'short',day:'numeric',month:'short'})}</p>`}
    const sign=m.type==='income'||m.type==='withdraw'?'+':'−',cls=m.type==='income'?'pos':'';
-   const lbl={income:'Ingreso',expense:m.cat||'Gasto',debtpay:'Pago a deuda',saving:'Al ahorro',withdraw:'Del ahorro'}[m.type];
-   rows+=`<div class="card tap" data-mv="${m.id}" style="padding:12px 16px;margin-bottom:6px"><div class="row" style="padding:0;border:0"><div><div class="t">${esc(m.name||lbl)}</div><div class="d">${esc(lbl)}</div></div><div class="v amt ${cls}">${sign}${money2(m.amount)}</div></div></div>`});
-  $('t-movs').innerHTML=seg+`<div class="grid2"><div class="card"><p class="label">Ingresos ${MES[+ym.slice(5)-1]}</p><p class="mid amt pos">${money(got)}</p></div><div class="card"><p class="label">Gastos ${MES[+ym.slice(5)-1]}</p><p class="mid amt">${money(spent)}</p></div></div>`+(rows||'<div class="empty">Toca + para anotar un gasto o un ingreso.</div>');
+   const lbl={income:'Ingreso',expense:(m.cat||'Gasto')+(m.pay?' · '+payLabel(m.pay)+(m.msiRef?' a MSI':''):''),debtpay:'Pago a deuda',saving:'Al ahorro',withdraw:'Del ahorro'}[m.type];
+   rows+=`<div class="card tap" data-mv="${m.id}" style="padding:12px 16px;margin-bottom:6px"><div class="row" style="padding:0;border:0"><div><div class="t">${esc(m.name||(m.type==='expense'?m.cat||'Gasto':lbl))}</div><div class="d">${esc(lbl)}</div></div><div class="v amt ${cls}">${sign}${money2(m.amount)}</div></div></div>`});
+  const byPay={};mv.filter(m=>m.type==='expense').forEach(m=>{const k=!m.pay||m.pay==='cash'?'Efectivo':m.pay==='debit'?'Débito':'Crédito';byPay[k]=(byPay[k]||0)+(+m.amount)});
+  const payRow=Object.keys(byPay).length?`<div class="card" style="padding:12px 16px"><p class="label" style="margin-bottom:8px">Gastos por forma de pago</p><div class="bar" style="margin:0 0 8px">${['Efectivo','Débito','Crédito'].filter(k=>byPay[k]).map((k,i)=>`<span style="width:${byPay[k]/spent*100}%;background:${[C.acc,C.exp,C.debt][['Efectivo','Débito','Crédito'].indexOf(k)]}"></span>`).join('')}</div><div class="legend" style="margin:0">${['Efectivo','Débito','Crédito'].filter(k=>byPay[k]).map(k=>`<span><span class="dot" style="background:${[C.acc,C.exp,C.debt][['Efectivo','Débito','Crédito'].indexOf(k)]}"></span>${k} <span class="amt">${money(byPay[k])}</span></span>`).join('')}</div></div>`:'';
+  $('t-movs').innerHTML=seg+`<div class="grid2"><div class="card"><p class="label">Ingresos ${MES[+ym.slice(5)-1]}</p><p class="mid amt pos">${money(got)}</p></div><div class="card"><p class="label">Gastos ${MES[+ym.slice(5)-1]}</p><p class="mid amt">${money(spent)}</p></div></div>`+payRow+(rows||'<div class="empty">Toca + para anotar un gasto o un ingreso.</div>');
  }else{
   const inc=s.incomes.map(i=>`<div class="row tap" data-inc="${i.id}"><div><div class="t">${esc(i.name)}</div><div class="d">${FREQ[i.freq].l}${i.freq==='yearly'&&i.month?' · '+MESL[i.month-1]:''}${i.freq==='once'&&i.date?' · '+esc(i.date):''}${i.plan===false?' · no cuenta en el plan':''}</div></div><div class="v amt pos">${money2(i.amount)}</div></div>`).join('');
-  const exp=s.expenses.map(e=>`<div class="row tap" data-exp="${e.id}"><div><div class="t">${esc(e.name)}</div><div class="d">${esc(e.cat)} · ${FREQ[e.freq].l}</div></div><div class="v amt">${money2(e.amount)}</div></div>`).join('');
-  const one=(s.oneoffs||[]).slice().sort((a,b)=>a.month.localeCompare(b.month)).map(o=>`<div class="row tap" data-one="${o.id}"><div><div class="t">${esc(o.name)}</div><div class="d">Solo ${monthName(o.month)}</div></div><div class="v amt">${money2(o.amount)}</div></div>`).join('');
+  const exp=s.expenses.map(e=>`<div class="row tap" data-exp="${e.id}"><div><div class="t">${esc(e.name)}</div><div class="d">${esc(e.cat)} · ${FREQ[e.freq].l}${e.pay?' · '+esc(payLabel(e.pay)):''}</div></div><div class="v amt">${money2(e.amount)}</div></div>`).join('');
+  const one=(s.oneoffs||[]).slice().sort((a,b)=>a.month.localeCompare(b.month)).map(o=>`<div class="row tap" data-one="${o.id}"><div><div class="t">${esc(o.name)}</div><div class="d">Solo ${monthName(o.month)}${o.pay?' · '+esc(payLabel(o.pay)):''}</div></div><div class="v amt">${money2(o.amount)}</div></div>`).join('');
   $('t-movs').innerHTML=seg+`
   <div class="sec"><h2>Ingresos fijos <span class="amt" style="color:var(--muted);font-weight:500;font-size:14px">${money(regIncome())}/mes</span></h2><button class="add" id="addInc">+ Agregar</button></div>
   <div class="card" style="padding-top:6px;padding-bottom:6px">${inc||'<div class="empty">Tu sueldo neto, renta, aguinaldo…</div>'}</div>
@@ -373,12 +390,18 @@ function rMovs(){
 }
 
 function rDeudas(){
- const ds=s.debts,act=activeDebts(),plan=P.plan,tot=act.reduce((a,d)=>a+(+d.balance),0),start=ds.reduce((a,d)=>a+Math.max(+d.start||0,+d.balance),0),sp=split();
+ const ds=s.debts,act=activeDebts(),plan=P.plan,tot=act.reduce((a,d)=>a+(+d.balance),0),start=ds.reduce((a,d)=>a+Math.max(+d.start||0,+d.balance)+msiItems(d).reduce((b,it)=>b+(msiLeft(it)>0?+it.total:0),0),0),sp=split();
  const maxX=Math.max(500,Math.ceil(Math.max(0,sp.inc-sp.exp-sp.mins-(+s.cfg.saveMin||0))/100)*100);
  const m0=plan.months[0]||{pays:{}};
  const strat=P.chosen==='snowball'?'al saldo más chico primero':'a la tasa más alta primero';
- const pays=act.map(d=>{const p=m0.pays[d.id]||0,min=Math.min(mPay(d),(+d.balance)*(1+effRate(d)/1200)),ex=Math.max(0,p-min);return`<div class="row"><div><div class="t">${esc(d.name)}</div><div class="d">${d.payroll?'Descuento de nómina':'Mínimo '+money(min)}${ex>1?` · <span class="accc">+ extra ${money(ex)}</span>`:''}</div></div><div class="v amt">${money(d.payroll?ex:p)}</div></div>`}).join('');
- const list=ds.map(d=>{const st=Math.max(+d.start||0,+d.balance),pct=st?(1-d.balance/st):0,i=plan.payoff[d.id];return`<div class="card tap" data-debt="${d.id}"><div class="row" style="padding:0;border:0"><div><div class="t">${esc(d.name)}</div><div class="d">${KIND[d.kind]}${+d.rate?' · '+d.rate+'%':''}${d.payroll?' · nómina':''}</div></div><div class="v amt">${money(d.balance)}</div></div><div class="prog"><span style="width:${pct*100}%;background:${C.save}"></span></div><div class="row" style="padding:2px 0 0;border:0"><span class="d" style="margin:0">${+d.balance<=0?'Liquidada ✓':i!=null?'Liquidas en '+monthLabel(i,true):'No se liquida con el plan actual'}</span>${+d.balance>0?`<button class="add" data-pay="${d.id}" style="font-size:13px">Registrar pago</button>`:''}</div></div>`}).join('');
+ const pays=ds.filter(d=>+d.balance>0||msiPending(d)>0).map(d=>{const vs=act.filter(v=>v.parent===d.id),p=(m0.pays[d.id]||0),mp=vs.reduce((a,v)=>a+(m0.pays[v.id]||0),0),min=+d.balance>0?Math.min(mPay(d),(+d.balance)*(1+effRate(d)/1200)):0,ex=Math.max(0,p-min);
+  const det=d.payroll?'Descuento de nómina':[min>0?'Mínimo '+money(min):'',mp>0?'MSI '+money(mp):''].filter(Boolean).join(' + ');
+  return`<div class="row"><div><div class="t">${esc(d.name)}</div><div class="d">${det}${ex>1?` · <span class="accc">+ extra ${money(ex)}</span>`:''}</div></div><div class="v amt">${money(d.payroll?ex:p+mp)}</div></div>`}).join('');
+ const list=ds.map(d=>{const items=msiItems(d),pend=msiPending(d),total=(+d.balance)+pend,st=Math.max(+d.start||0,+d.balance)+items.reduce((b,it)=>b+(msiLeft(it)>0?+it.total:0),0),pct=st?Math.max(0,1-total/st):0;
+  const ids=[d.id,...items.map(it=>d.id+'#'+it.id)].filter(id=>act.some(a=>a.id===id)),fin=ids.map(id=>plan.payoff[id]),i=fin.some(x=>x==null)?null:(fin.length?Math.max(...fin):null);
+  const msiRows=items.map(it=>{const l=msiLeft(it);return`<div class="row tap" data-msi="${d.id}|${it.id}" style="padding:9px 0"><div><div class="t" style="font-size:14px">${esc(it.name)}</div><div class="d">${money2(msiMonthly(it))}/mes · ${l?`faltan ${l} de ${it.months}`:'pagada ✓'}</div></div><div class="v amt" style="font-size:14px">${money(msiMonthly(it)*l)}</div></div>`}).join('');
+  const msiBlock=d.kind==='card'?`<div style="margin-top:10px;border-top:1px solid var(--line);padding-top:8px"><div class="row" style="padding:2px 0 4px;border:0"><span class="label" style="margin:0">Compras a MSI${pend?` · <span class="amt">${money(pend)}</span>`:''}</span><button class="add" data-addmsi="${d.id}" style="font-size:13px">+ Agregar</button></div>${msiRows||'<p class="d" style="margin:2px 0 4px">Sin compras a meses.</p>'}</div>`:'';
+  return`<div class="card"><div class="tap" data-debt="${d.id}"><div class="row" style="padding:0;border:0"><div><div class="t">${esc(d.name)}</div><div class="d">${KIND[d.kind]}${+d.rate?' · '+d.rate+'%':''}${d.payroll?' · nómina':''}${d.kind==='card'&&pend?' · saldo '+money(d.balance)+' + MSI':''}</div></div><div class="v amt">${money(total)}</div></div><div class="prog"><span style="width:${pct*100}%;background:${C.save}"></span></div></div><div class="row" style="padding:2px 0 0;border:0"><span class="d" style="margin:0">${total<=0?'Liquidada ✓':i!=null?'Liquidas en '+monthLabel(i,true):'No se liquida con el plan actual'}</span>${total>0?`<button class="add" data-pay="${d.id}" style="font-size:13px">Registrar pago</button>`:''}</div>${msiBlock}</div>`}).join('');
  const len=Math.min(plan.months.length,(plan.debtFree??plan.months.length)+2);
  const mm=plan.months.slice(0,Math.max(2,len));
  $('t-deudas').innerHTML=`
@@ -416,6 +439,7 @@ function rAjustes(){$('sLock').value=String(s.cfg.lockMin||3);$('sPriv').checked
 /* ---------- hoja inferior (formularios) ---------- */
 let SH=null;
 function fieldHTML(f,v){
+ if(f.type==='note'){const tx=f.text(SH.v);return`<p class="sub" data-note="${f.k}" style="margin:10px 2px 0" ${tx?'':'hidden'}>${tx}</p>`}
  const val=v??'';let inner='';
  if(f.type==='money')inner=`<input class="money" name="${f.k}" type="number" inputmode="decimal" step="0.01" min="0" placeholder="$0" value="${esc(val)}">`;
  else if(f.type==='select')inner=`<select name="${f.k}" data-re="1">${f.options.map(([a,b])=>`<option value="${esc(a)}" ${String(a)===String(val)?'selected':''}>${esc(b)}</option>`).join('')}</select>`;
@@ -434,30 +458,62 @@ $('sheet').addEventListener('click',e=>{
  if(e.target.closest('[data-del]')){if(confirm('¿Eliminar?')){SH.del();closeSheet();save()}return}
  if(e.target.closest('[data-save]')){const v=readSheet();const err=SH.save(v);if(err){$('shErr').textContent=err;return}closeSheet();save()}
 });
-$('sheet').addEventListener('change',e=>{if(e.target.dataset.re){readSheet();drawSheet()}});
+$('sheet').addEventListener('change',e=>{const el=e.target;if(el.dataset.re||el.type==='checkbox'){readSheet();drawSheet()}else refreshNotes()});
+$('sheet').addEventListener('input',()=>refreshNotes());
+function refreshNotes(){if(!SH)return;readSheet();SH.fields.filter(f=>f.type==='note').forEach(f=>{const el=$('sheetBody').querySelector(`[data-note="${f.k}"]`);if(el){const tx=f.text(SH.v);el.innerHTML=tx;el.hidden=!tx}})}
 const amount=v=>Math.max(0,+v||0);
 const catOpts=CATS.map(c=>[c,c]);
 
 function quickAdd(type){
- const dOpts=activeDebts().map(d=>[d.id,d.name]);
- openSheet({title:'Registrar',v:{type:type||'expense',cat:CATS[0],date:today(),debt:dOpts[0]?.[0]||''},fields:[
+ const dOpts=s.debts.filter(d=>+d.balance>0||msiPending(d)>0).map(d=>[d.id,d.name]);
+ const MS=[3,6,9,12,18,24].map(n=>[n,n+' meses']);
+ openSheet({title:'Registrar',v:{type:type||'expense',cat:CATS[0],date:today(),debt:dOpts[0]?.[0]||'',pay:s.cfg.lastPay||'cash',msi:false,months:12},fields:[
   {k:'type',type:'seg',options:[['expense','Gasto'],['income','Ingreso'],...(dOpts.length?[['debtpay','Pago deuda']]:[])]},
   {k:'amount',type:'money',label:'Monto'},
   {k:'cat',type:'chips',label:'Categoría',options:catOpts,when:v=>v.type==='expense'},
+  {k:'pay',type:'chips',label:'¿Con qué pagaste?',options:payOpts(),when:v=>v.type==='expense'},
+  {k:'msi',type:'check',label:'Compra a meses sin intereses',when:v=>v.type==='expense'&&String(v.pay).startsWith('card:')},
+  {k:'months',type:'select',label:'¿A cuántos meses?',options:MS,when:v=>v.type==='expense'&&String(v.pay).startsWith('card:')&&v.msi},
+  {k:'n1',type:'note',text:v=>{if(v.type!=='expense'||!String(v.pay).startsWith('card:'))return'';const d=s.debts.find(x=>x.id===v.pay.slice(5));if(!d)return'';const a=amount(v.amount);return v.msi?`Se agrega a las compras MSI de ${esc(d.name)}${a?`: ${money2(a/(+v.months||1))} al mes por ${v.months} meses, desde el próximo mes`:''}.`:`Se suma al saldo de ${esc(d.name)}.`}},
   {k:'debt',type:'select',label:'Deuda',options:dOpts,when:v=>v.type==='debtpay'},
+  {k:'n2',type:'note',text:v=>{if(v.type!=='debtpay')return'';const d=s.debts.find(x=>x.id===v.debt);if(!d)return'';const due=Math.max(0,msiDue(d)-paidMsiThisMonth(d.id));return due>0?`Este mes ${esc(d.name)} tiene ${money2(due)} de mensualidades MSI. Esa parte cubre tus MSI; el resto baja el saldo de la tarjeta.`:''}},
   {k:'name',label:'Nota (opcional)',ph:'Ej. súper semana 1'},
   {k:'date',type:'date',label:'Fecha'}],
   save:v=>{const a=amount(v.amount);if(!a)return'Escribe el monto.';const x={id:uid(),type:v.type,name:(v.name||'').trim(),cat:v.type==='expense'?v.cat:'',amount:a,date:v.date||today()};
-   if(v.type==='debtpay'){const d=s.debts.find(d=>d.id===v.debt);if(!d)return'Elige la deuda.';d.balance=Math.max(0,+d.balance-a);if(d.kind==='msi'&&d.left)d.left=Math.max(0,d.left-Math.max(1,Math.round(a/(d.pay||a))));x.debtId=d.id;x.name=x.name||'Pago '+d.name}
+   if(v.type==='expense'){x.pay=v.pay||'cash';s.cfg.lastPay=x.pay;
+    if(x.pay.startsWith('card:')){const d=s.debts.find(y=>y.id===x.pay.slice(5));
+     if(d&&v.msi){const n=+v.months||12,it={id:uid(),name:x.name||x.cat,total:a,months:n,monthly:Math.round(a/n*100)/100,date:x.date,first:nextYM(x.date)};d.msi=[...(d.msi||[]),it];x.msiRef=it.id}
+     else if(d){d.balance=+d.balance+a;d.start=Math.max(+d.start||0,+d.balance);x.cardAdd=true}}}
+   if(v.type==='debtpay'){const d=s.debts.find(d=>d.id===v.debt);if(!d)return'Elige la deuda.';const due=Math.max(0,msiDue(d)-paidMsiThisMonth(d.id)),mp=Math.min(a,due);
+    x.msiPart=mp;d.balance=Math.max(0,+d.balance-(a-mp));if(d.kind==='msi'&&d.left)d.left=Math.max(0,d.left-Math.max(1,Math.round(a/(d.pay||a))));x.debtId=d.id;x.name=x.name||'Pago '+d.name}
    s.moves.push(x)}})
 }
+function paidMsiThisMonth(id){const ym=curYM();return s.moves.filter(m=>m.type==='debtpay'&&m.debtId===id&&String(m.date).startsWith(ym)).reduce((a,m)=>a+(+m.msiPart||0),0)}
+function msiSheet(card,it){
+ const MS=[3,6,9,10,12,13,15,18,24,36].map(n=>[n,n+' meses']);if(it&&!MS.some(x=>x[0]===+it.months))MS.push([+it.months,it.months+' meses']);
+ openSheet({title:it?'Compra a MSI':'Nueva compra a MSI · '+card.name,focus:!it,v:it?{name:it.name,total:it.total,months:it.months,monthly:it.monthly,date:it.date||''}:{months:12,date:today()},fields:[
+  {k:'name',label:'¿Qué compraste?',ph:'Ej. Pantalla, celular, boletos'},
+  {k:'total',type:'money',label:'Monto total de la compra'},
+  {k:'months',type:'select',label:'¿A cuántos meses?',options:MS},
+  {k:'monthly',type:'money',label:'Pago mensual (si lo dejas vacío se calcula)'},
+  {k:'date',type:'date',label:'Fecha de compra'},
+  {k:'n',type:'note',text:v=>{const tot=amount(v.total),n=+v.months||1,mo=amount(v.monthly)||tot/n;if(!tot||!v.date)return'';const tmp={months:n,first:nextYM(v.date)};const l=msiLeft(tmp);return`${money2(mo)} al mes · te faltan <b style="color:var(--ink)">${l} de ${n}</b> mensualidades (primer pago en ${monthName(tmp.first)}).`}}],
+  save:v=>{const tot=amount(v.total),n=Math.round(+v.months||0);if(!(v.name||'').trim()||!tot)return'Escribe qué compraste y el monto.';if(!n)return'Elige los meses.';if(!v.date)return'Pon la fecha de compra.';
+   const x={id:it?.id||uid(),name:v.name.trim(),total:tot,months:n,monthly:amount(v.monthly)||Math.round(tot/n*100)/100,date:v.date,first:nextYM(v.date)};
+   card.msi=it?(card.msi||[]).map(y=>y.id===it.id?x:y):[...(card.msi||[]),x]},
+  del:it?()=>{card.msi=(card.msi||[]).filter(y=>y.id!==it.id)}:null})}
 function moveSheet(m){openSheet({title:{income:'Ingreso',expense:'Gasto',debtpay:'Pago a deuda',saving:'Aportación',withdraw:'Retiro'}[m.type]||'Movimiento',focus:false,v:{amount:m.amount,name:m.name,date:m.date,cat:m.cat||CATS[0]},fields:[
+ {k:'pm',type:'note',text:()=>m.type==='expense'&&m.pay?`Pagado con <b style="color:var(--ink)">${esc(payLabel(m.pay))}</b>${m.msiRef?' · a meses sin intereses':''}`:''},
  {k:'amount',type:'money',label:'Monto'},{k:'cat',type:'chips',label:'Categoría',options:catOpts,when:()=>m.type==='expense'},{k:'name',label:'Nota'},{k:'date',type:'date',label:'Fecha'}],
  save:v=>{const a=amount(v.amount);if(!a)return'Escribe el monto.';const diff=a-(+m.amount);
   if(m.type==='debtpay'){const d=s.debts.find(d=>d.id===m.debtId);if(d)d.balance=Math.max(0,+d.balance-diff)}
+  if(m.type==='expense'&&m.cardAdd){const d=s.debts.find(y=>y.id===String(m.pay).slice(5));if(d)d.balance=Math.max(0,+d.balance+diff)}
+  if(m.type==='expense'&&m.msiRef){const d=s.debts.find(y=>y.id===String(m.pay).slice(5));const it=d&&(d.msi||[]).find(y=>y.id===m.msiRef);if(it){it.total=a;it.monthly=Math.round(a/(+it.months||1)*100)/100}}
   if(m.type==='saving')s.cfg.fund=Math.max(0,(+s.cfg.fund||0)+diff);if(m.type==='withdraw')s.cfg.fund=Math.max(0,(+s.cfg.fund||0)-diff);
   Object.assign(m,{amount:a,name:(v.name||'').trim(),date:v.date||m.date,cat:m.type==='expense'?v.cat:m.cat})},
- del:()=>{if(m.type==='debtpay'){const d=s.debts.find(d=>d.id===m.debtId);if(d)d.balance=+d.balance+(+m.amount)}
+ del:()=>{if(m.type==='debtpay'){const d=s.debts.find(d=>d.id===m.debtId);if(d)d.balance=+d.balance+(+m.amount)-(+m.msiPart||0)}
+  if(m.type==='expense'&&m.cardAdd){const d=s.debts.find(y=>y.id===String(m.pay).slice(5));if(d)d.balance=Math.max(0,+d.balance-(+m.amount))}
+  if(m.type==='expense'&&m.msiRef){const d=s.debts.find(y=>y.id===String(m.pay).slice(5));if(d)d.msi=(d.msi||[]).filter(y=>y.id!==m.msiRef)}
   if(m.type==='saving')s.cfg.fund=Math.max(0,(+s.cfg.fund||0)-m.amount);if(m.type==='withdraw')s.cfg.fund=(+s.cfg.fund||0)+(+m.amount);
   s.moves=s.moves.filter(x=>x.id!==m.id)}})}
 function incSheet(i){const fq=[['weekly','Semanal'],['quincenal','Quincenal'],['monthly','Mensual'],['yearly','Una vez al año']];if(i&&!fq.some(f=>f[0]===i.freq))fq.push([i.freq,FREQ[i.freq].l]);
@@ -468,15 +524,16 @@ function incSheet(i){const fq=[['weekly','Semanal'],['quincenal','Quincenal'],['
  save:v=>{const a=amount(v.amount);if(!(v.name||'').trim()||!a)return'Escribe concepto y monto.';const x={id:i?.id||uid(),name:v.name.trim(),amount:a,freq:v.freq,month:+v.month||12,date:v.date||'',plan:!!v.plan};s.incomes=i?s.incomes.map(y=>y.id===i.id?x:y):[...s.incomes,x]},
  del:i?()=>{s.incomes=s.incomes.filter(y=>y.id!==i.id)}:null})}
 function expSheet(e,one){const fq=[['weekly','Semanal'],['quincenal','Quincenal'],['monthly','Mensual'],['bimonthly','Bimestral'],['yearly','Anual'],['onemonth','Solo un mes']];if(e&&!fq.some(f=>f[0]===e.freq))fq.push([e.freq,FREQ[e.freq].l]);
- const v0=one?{name:one.name,amount:one.amount,freq:'onemonth',month:one.month,cat:CATS[CATS.length-1]}:e?{...e}:{freq:'monthly',cat:CATS[0],month:thisYM()};
+ const v0=one?{name:one.name,amount:one.amount,freq:'onemonth',month:one.month,cat:CATS[CATS.length-1],pay:one.pay||'cash'}:e?{pay:'cash',...e}:{freq:'monthly',cat:CATS[0],month:thisYM(),pay:'cash'};
  openSheet({title:e||one?'Editar gasto':'Gasto fijo',focus:!(e||one),v:v0,fields:[
  {k:'name',label:'Concepto',ph:'Ej. Súper, luz, colegiatura'},{k:'amount',type:'money',label:'Monto por vez'},
  {k:'freq',type:'select',label:'Cada cuándo',options:fq},{k:'month',type:'month',label:'¿En qué mes?',when:v=>v.freq==='onemonth'},
- {k:'cat',type:'chips',label:'Categoría',options:catOpts,when:v=>v.freq!=='onemonth'}],
+ {k:'cat',type:'chips',label:'Categoría',options:catOpts,when:v=>v.freq!=='onemonth'},
+ {k:'pay',type:'chips',label:'¿Con qué lo pagas?',options:payOpts()}],
  save:v=>{const a=amount(v.amount);if(!(v.name||'').trim()||!a)return'Escribe concepto y monto.';
   if(e)s.expenses=s.expenses.filter(y=>y.id!==e.id);if(one)s.oneoffs=s.oneoffs.filter(y=>y.id!==one.id);
-  if(v.freq==='onemonth'){if(!v.month)return'Elige el mes.';s.oneoffs.push({id:one?.id||uid(),name:v.name.trim(),amount:a,month:v.month})}
-  else s.expenses.push({id:e?.id||uid(),name:v.name.trim(),amount:a,freq:v.freq,cat:v.cat||'Otro',ess:e?e.ess!==false:true})},
+  if(v.freq==='onemonth'){if(!v.month)return'Elige el mes.';s.oneoffs.push({id:one?.id||uid(),name:v.name.trim(),amount:a,month:v.month,pay:v.pay||'cash'})}
+  else s.expenses.push({id:e?.id||uid(),name:v.name.trim(),amount:a,freq:v.freq,cat:v.cat||'Otro',ess:e?e.ess!==false:true,pay:v.pay||'cash'})},
  del:e?()=>{s.expenses=s.expenses.filter(y=>y.id!==e.id)}:one?()=>{s.oneoffs=s.oneoffs.filter(y=>y.id!==one.id)}:null})}
 function debtSheet(d){
  openSheet({title:d?'Editar deuda':'Nueva deuda',focus:false,v:d?{...d}:{kind:'card',freq:'monthly'},fields:[
@@ -486,13 +543,15 @@ function debtSheet(d){
  {k:'pay',type:'money',label:'Mensualidad',when:v=>v.kind==='msi'},
  {k:'left',type:'number',label:'Mensualidades que faltan',when:v=>v.kind==='msi'},
  {k:'rate',type:'number',label:'Tasa de interés anual (%)',ph:'Viene en tu estado de cuenta',when:v=>v.kind!=='msi'},
- {k:'pay',type:'money',label:'Pago mínimo o descuento',when:v=>v.kind!=='msi'},
+ {k:'pay',type:'money',label:'Pago mínimo (sin mensualidades MSI)',when:v=>v.kind==='card'},
+ {k:'pay',type:'money',label:'Pago o descuento',when:v=>v.kind!=='msi'&&v.kind!=='card'},
+ {k:'nm',type:'note',text:v=>v.kind==='card'?'Las compras a meses sin intereses de esta tarjeta se agregan aparte, en Deudas, debajo de la tarjeta.':''},
  {k:'freq',type:'select',label:'Cada cuándo pagas',options:[['monthly','Mensual'],['quincenal','Quincenal'],['catorcenal','Catorcenal'],['weekly','Semanal']],when:v=>v.kind!=='msi'},
  {k:'payroll',type:'check',label:'Se descuenta de mi nómina',when:v=>v.kind==='infonavit'||v.kind==='loan'}],
  save:v=>{const k=v.kind,pay=amount(v.pay),left=Math.round(+v.left||0);let bal=k==='msi'?pay*left:amount(v.balance);
-  if(!(v.name||'').trim())return'Escribe un nombre.';if(k==='msi'&&(!pay||!left))return'Escribe la mensualidad y cuántas faltan.';if(!bal&&!d)return'Escribe el saldo.';if(!pay)return'Escribe el pago.';
+  if(!(v.name||'').trim())return'Escribe un nombre.';if(k==='msi'&&(!pay||!left))return'Escribe la mensualidad y cuántas faltan.';if(!bal&&!d&&k!=='card')return'Escribe el saldo.';if(!pay&&!(k==='card'&&!bal))return'Escribe el pago.';
   const payroll=(k==='infonavit'||k==='loan')&&!!v.payroll;
-  const x={...(d||{}),id:d?.id||uid(),kind:k,name:v.name.trim(),balance:bal,start:d?Math.max(+d.start||0,bal):bal,rate:k==='msi'?0:Math.max(0,+v.rate||0),pay,freq:k==='msi'?'monthly':v.freq,left:k==='msi'?left:0,iva:k==='card'?(d?d.iva!==false:true):false,payroll,extra:d?d.extra!==false:!payroll,priority:d?!!d.priority:false,target:d?.target||''};
+  const x={...(d||{}),msi:k==='card'?(d?.msi||[]):undefined,id:d?.id||uid(),kind:k,name:v.name.trim(),balance:bal,start:d?Math.max(+d.start||0,bal):bal,rate:k==='msi'?0:Math.max(0,+v.rate||0),pay,freq:k==='msi'?'monthly':v.freq,left:k==='msi'?left:0,iva:k==='card'?(d?d.iva!==false:true):false,payroll,extra:d?d.extra!==false:!payroll,priority:d?!!d.priority:false,target:d?.target||''};
   s.debts=d?s.debts.map(y=>y.id===d.id?x:y):[...s.debts,x];
   if(!(+s.cfg.extraMonthly)){const sp=split();s.cfg.extraMonthly=Math.max(0,Math.round(Math.max(0,sp.inc-sp.exp-minsCash()-(+s.cfg.saveMin||0))*.6/100)*100)}},
  del:d?()=>{s.debts=s.debts.filter(y=>y.id!==d.id)}:null})}
@@ -509,6 +568,8 @@ document.getElementById('app').addEventListener('click',e=>{
  if(el=q('[data-inc]')){incSheet(s.incomes.find(x=>x.id===el.dataset.inc));return}
  if(el=q('[data-exp]')){expSheet(s.expenses.find(x=>x.id===el.dataset.exp));return}
  if(el=q('[data-one]')){expSheet(null,s.oneoffs.find(x=>x.id===el.dataset.one));return}
+ if(el=q('[data-addmsi]')){msiSheet(s.debts.find(x=>x.id===el.dataset.addmsi));return}
+ if(el=q('[data-msi]')){const[a,b]=el.dataset.msi.split('|'),d=s.debts.find(x=>x.id===a);msiSheet(d,(d.msi||[]).find(x=>x.id===b));return}
  if(el=q('[data-debt]')){debtSheet(s.debts.find(x=>x.id===el.dataset.debt));return}
  const id=e.target.closest('[id]')?.id;
  if(id==='addInc')incSheet();if(id==='addExp')expSheet();if(id==='addDebt')debtSheet();
@@ -554,14 +615,15 @@ function exportTables(){
  const inc=regIncome(),exp=expTotal(),mins=minsCash(),debtTot=activeDebts().reduce((a,d)=>a+(+d.balance),0);
  const resumen=[['Concepto','Valor'],['Fecha de exportación',today()],['Ingreso mensual regular',inc],['Ingreso mensual promedio (con extras anuales)',avgIncome()],['Gastos corrientes (equivalente mensual)',exp],['Gastos esenciales (equivalente mensual)',essTotal()],['Pagos mínimos de deudas (de tu bolsillo)',mins],['Margen libre al mes',inc-exp-mins],['Deuda total',debtTot],['Dinero en cuentas',+c.account||0],['Fondo de emergencia',+c.fund||0],['Fondo mínimo',L.min],['Meta del fondo',L.goal],['Tipo de plan',MODE[P.mode].replace(/^\S+ /,'')],['Estrategia',P.chosen==='snowball'?'Bola de nieve':'Avalancha'],['Abono extra mensual',P.mode==='balanced'?(+c.extraMonthly||0):(plan.months[0]?.regDebt||0)],['Ahorro mínimo mensual',+c.saveMin||0],['Libre de deudas',plan.never?'No se liquida con el plan actual':monthLabel(plan.debtFree,true)],['Intereses estimados del plan',plan.totInt],['Ahorro acumulado en 12 meses',(plan.months[Math.min(11,plan.months.length-1)]||{}).savings||0]];
  const ingresos=[['Concepto','Importe','Frecuencia','Mes / fecha','Equivalente mensual','Cuenta en el plan'],...s.incomes.map(i=>[i.name,+i.amount,FREQ[i.freq].l,i.freq==='yearly'?MESL[(i.month||12)-1]:(i.freq==='once'?i.date:''),['yearly','once'].includes(i.freq)?'':(+i.amount)*FREQ[i.freq].m,yn(i.plan!==false)])];
- const gastos=[['Concepto','Categoría','Importe','Frecuencia','Equivalente mensual','Esencial'],...s.expenses.map(e=>[e.name,e.cat,+e.amount,FREQ[e.freq].l,mExp(e),yn(e.ess!==false)])];
+ const gastos=[['Concepto','Categoría','Importe','Frecuencia','Equivalente mensual','Esencial','Se paga con'],...s.expenses.map(e=>[e.name,e.cat,+e.amount,FREQ[e.freq].l,mExp(e),yn(e.ess!==false),payLabel(e.pay)||'Efectivo'])];
+ const msiRows=[['Tarjeta','Compra','Fecha de compra','Monto total','Meses','Pago mensual','Primer pago','Mensualidades que faltan','Saldo pendiente'],...cardList().flatMap(d=>msiItems(d).map(it=>[d.name,it.name,it.date||'',+it.total,{n:+it.months},msiMonthly(it),it.first||'',{n:msiLeft(it)},msiMonthly(it)*msiLeft(it)]))];
  const deudas=[['Nombre','Tipo','Saldo actual','Saldo inicial','Tasa anual %','Tasa efectiva %','Pago','Periodicidad','Pago mensual equivalente','Descuento nómina','Acepta abonos extra','Prioridad','Meta de liquidación','Liquidación según plan'],...s.debts.map(d=>[d.name,KIND[d.kind],+d.balance,Math.max(+d.start||0,+d.balance),{n:+d.rate||0},{n:Math.round(effRate(d)*100)/100},+d.pay,FREQ[d.freq]?.l||'',mPay(d),yn(d.payroll),yn(d.extra!==false),yn(d.priority),d.target||'',+d.balance<=0?'Liquidada':(plan.payoff[d.id]!=null?monthLabel(plan.payoff[d.id],true):'No se liquida')])];
  const extra=[['Concepto','Mes','Importe'],...(s.oneoffs||[]).map(o=>[o.name,o.month,+o.amount])];
  const ad=activeDebts(),m12=plan.months.slice(0,12);
  const plan12=[['Mes','Ingresos','Gastos','Pagos mínimos','Abono extra','Ahorro del mes','Deuda restante','Ahorro acumulado',...ad.map(d=>'Pago '+d.name)],...m12.map(m=>[monthLabel(m.i,true),m.inc,m.exp,m.mins,m.toDebt,m.saved,m.total,m.savings,...ad.map(d=>m.pays[d.id]||0)])];
  const lbl={income:'Ingreso',expense:'Gasto',debtpay:'Pago a deuda',saving:'Aportación al fondo',withdraw:'Retiro del fondo'};
- const movs=[['Fecha','Tipo','Concepto','Categoría','Importe'],...s.moves.slice().sort((a,b)=>a.date.localeCompare(b.date)).map(m=>[m.date,lbl[m.type]||m.type,m.name||'',m.cat||'',+m.amount])];
- return buildXlsx([{name:'Resumen',rows:resumen,widths:[44,30]},{name:'Ingresos',rows:ingresos,widths:[30,14,14,14,20,16]},{name:'Gastos',rows:gastos,widths:[30,24,14,14,20,10]},{name:'Deudas',rows:deudas,widths:[26,12,14,14,12,14,12,13,22,15,18,10,18,22]},{name:'Gastos extraordinarios',rows:extra,widths:[30,12,14]},{name:'Plan 12 meses',rows:plan12,widths:[18,13,13,14,13,14,15,17,...ad.map(()=>16)]},{name:'Movimientos',rows:movs,widths:[12,18,30,22,14]}])}
+ const movs=[['Fecha','Tipo','Concepto','Categoría','Pagado con','Importe'],...s.moves.slice().sort((a,b)=>a.date.localeCompare(b.date)).map(m=>[m.date,lbl[m.type]||m.type,m.name||'',m.cat||'',m.type==='expense'?(payLabel(m.pay)||'Efectivo')+(m.msiRef?' (MSI)':''):'',+m.amount])];
+ return buildXlsx([{name:'Resumen',rows:resumen,widths:[44,30]},{name:'Ingresos',rows:ingresos,widths:[30,14,14,14,20,16]},{name:'Gastos',rows:gastos,widths:[30,24,14,14,20,10,20]},{name:'Deudas',rows:deudas,widths:[26,12,14,14,12,14,12,13,22,15,18,10,18,22]},{name:'Gastos extraordinarios',rows:extra,widths:[30,12,14]},{name:'Plan 12 meses',rows:plan12,widths:[18,13,13,14,13,14,15,17,...ad.map(()=>16)]},{name:'Compras MSI',rows:msiRows,widths:[20,28,16,14,8,14,12,24,16]},{name:'Movimientos',rows:movs,widths:[12,18,30,22,20,14]}])}
 $('exportXlsx').onclick=async()=>{if(!s)return;try{const blob=exportTables(),name=`mis-finanzas-${today()}.xlsx`;
  const file=new File([blob],name,{type:blob.type});
  if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:'Mis Finanzas'});$('xlsxStatus').textContent='Listo ✔';return}catch(e){if(e.name==='AbortError')return}}
