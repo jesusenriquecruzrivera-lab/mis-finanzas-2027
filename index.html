@@ -116,7 +116,7 @@ section.tab{display:none}section.tab.on{display:block;animation:fi .2s}@keyframe
  </div>
  <div class="sec"><h2>Datos</h2></div>
  <div class="card"><div class="row tap" id="wipe"><div class="t neg">Borrar todos mis datos</div><div class="v neg">›</div></div></div>
- <p class="sub" style="text-align:center;margin-top:18px">Tus datos viven solo en este teléfono, cifrados con tu PIN (AES-256).<br>Mis Finanzas v9</p>
+ <p class="sub" style="text-align:center;margin-top:18px">Tus datos viven solo en este teléfono, cifrados con tu PIN (AES-256).<br>Mis Finanzas v10</p>
 </section>
 </div>
 
@@ -325,10 +325,9 @@ document.querySelectorAll('.tabbar button').forEach(b=>b.onclick=()=>go(b.datase
 
 function alertsHTML(sp){
  const out=[];
- if(sp.deficit>0)out.push(`Tus gastos fijos y pagos mínimos superan tu ingreso por <b class="amt">${money(sp.deficit)}</b> al mes.`);
  activeDebts().forEach(d=>{const it=(+d.balance)*effRate(d)/1200;if(d.kind!=='msi'&&mPay(d)<=it+.5)out.push(`<b>${esc(d.name)}</b>: el pago no cubre los intereses del mes (${money(it)}).`);
   if(['card','loan','other'].includes(d.kind)&&!(+d.rate))out.push(`<b>${esc(d.name)}</b> no tiene tasa de interés capturada.`)});
- return out.map(h=>`<div class="note">${h}</div>`).join('')
+ return out.length?`<div class="sec"><h2>Avisos</h2></div>`+out.map(h=>`<div class="note">${h}</div>`).join(''):''
 }
 
 // efecto de un movimiento en tus cuentas (sign=1 aplica, -1 revierte)
@@ -361,7 +360,7 @@ function rResumen(){
  const cat={};s.expenses.forEach(e=>cat[e.cat]=(cat[e.cat]||0)+mExp(e));const cats=Object.entries(cat).sort((a,b)=>b[1]-a[1]);
  const top=cats.slice(0,6).map(([l,v],i)=>({l,v,c:CPAL[i]})),rest=cats.slice(6).reduce((a,x)=>a+x[1],0);if(rest>0)top.push({l:'Otros',v:rest,c:'#55555C'});
  const fl=monthFlow(),mesN=MESL[+ym.slice(5)-1];
- $('t-resumen').innerHTML=alertsHTML(sp)+`
+ $('t-resumen').innerHTML=`
  <div class="card tap" id="balCard"><div class="row" style="padding:0;border:0"><p class="label" style="margin:0">Disponible hoy</p><span class="add" style="font-size:13px">Ajustar ›</span></div>
   <p class="big amt ${fl.avail<0?'neg':''}" style="margin-top:4px">${money(fl.avail)}</p>
   <div class="row" style="padding:8px 0 0;border:0"><span class="d" style="margin:0">Cuenta <span class="amt" style="color:var(--ink)">${money(s.cfg.account||0)}</span></span><span class="d" style="margin:0">Efectivo <span class="amt" style="color:var(--ink)">${money(s.cfg.cash||0)}</span></span></div></div>
@@ -378,7 +377,7 @@ function rResumen(){
   <div class="row"><span class="t">Te quedaría al cierre</span><span class="v amt ${fl.close>=0?'pos':'neg'}" style="font-size:17px">${money(fl.close)}</span></div>
   ${fl.close<0?'<p class="sub" style="color:var(--debt)">No te alcanza para cubrir lo pendiente del mes con lo que tienes y lo que falta por cobrar.</p>':''}
  </div>
- <div class="card"><p class="label">Tu mes planeado · ingreso mensual</p><p class="big amt">${money(sp.inc)}</p>
+ <div class="card"><p class="label">Tu mes planeado · ingreso mensual</p>${sp.deficit>0?`<p class="sub" style="color:var(--debt);margin:0 0 6px">Tus gastos fijos y pagos mínimos superan tu ingreso por <span class="amt">${money(sp.deficit)}</span> al mes.</p>`:''}<p class="big amt">${money(sp.inc)}</p>
   <div class="bar"><span style="width:${sp.exp/tot*100}%;background:${C.exp}"></span><span style="width:${debtM/tot*100}%;background:${C.debt}"></span><span style="width:${sp.save/tot*100}%;background:${C.save}"></span></div>
   <div class="row"><span><span class="dot" style="background:${C.exp}"></span>Gastos fijos</span><span class="v amt">${money(sp.exp)}</span></div>
   <div class="row"><span><span class="dot" style="background:${C.debt}"></span>Deudas <span style="color:var(--muted);font-size:12.5px">mínimos ${money(sp.mins)} + extra ${money(sp.extra)}</span></span><span class="v amt">${money(debtM)}</span></div>
@@ -448,7 +447,7 @@ function rDeudas(){
  </div>
  <div class="card"><p class="label">Este mes paga</p>${m0.ext>0?`<p class="sub" style="margin:0 0 4px">Incluye <span class="amt">${money(m0.ext*s.cfg.pctExtra/100)}</span> de aguinaldo o bonos. Abónalo cuando lo recibas.</p>`:''}${m0.one>0?`<p class="sub" style="margin:0 0 4px">Ya descuenta <span class="amt">${money(m0.one)}</span> de gastos de solo este mes.</p>`:''}${pays}</div>`:''}
  <div class="sec"><h2>Mis deudas</h2><button class="add" id="addDebt">+ Agregar</button></div>
- ${list||'<div class="card"><div class="empty">Agrega tus tarjetas, compras a MSI, Infonavit o préstamos.</div></div>'}`;
+ ${list||'<div class="card"><div class="empty">Agrega tus tarjetas, compras a MSI, Infonavit o préstamos.</div></div>'}${alertsHTML(sp)}`;
  const r=$('xRange');if(r){let t=null;r.oninput=()=>{s.cfg.extraMonthly=+r.value;$('xVal').textContent=money(r.value);clearTimeout(t);t=setTimeout(()=>{P=plans();const p=P.plan;$('xRes').innerHTML=p.never?'Con este abono no terminas de pagar. Súbelo un poco.':`Liquidas todo en <b style="color:var(--ink)">${monthLabel(p.debtFree,true)}</b> y pagas <span class="amt">${money(p.totInt)}</span> de intereses.`},80)};r.onchange=()=>save()}
 }
 
