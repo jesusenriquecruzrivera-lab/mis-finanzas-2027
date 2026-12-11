@@ -116,7 +116,7 @@ section.tab{display:none}section.tab.on{display:block;animation:fi .2s}@keyframe
  </div>
  <div class="sec"><h2>Datos</h2></div>
  <div class="card"><div class="row tap" id="wipe"><div class="t neg">Borrar todos mis datos</div><div class="v neg">›</div></div></div>
- <p class="sub" style="text-align:center;margin-top:18px">Tus datos viven solo en este teléfono, cifrados con tu PIN (AES-256).<br>Mis Finanzas v10</p>
+ <p class="sub" style="text-align:center;margin-top:18px">Tus datos viven solo en este teléfono, cifrados con tu PIN (AES-256).<br>Mis Finanzas v11</p>
 </section>
 </div>
 
@@ -337,13 +337,32 @@ function applyMove(m,sign){if(!m.acct)return;const c=s.cfg,a=(+m.amount||0)*sign
  else if(m.type==='expense'){if(m.pay==='cash')add('cash',-a);else if(m.pay==='debit'||!m.pay)add('account',-a)}
  else if(m.type==='debtpay'||m.type==='saving')add(src,-a);
  else if(m.type==='withdraw')add(src,a)}
+const DIAS=['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
+const isoD=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+function sched(i){switch(i.freq){case'weekly':return i.wday!==undefined&&i.wday!=='';case'catorcenal':return!!i.anchor;case'quincenal':return true;case'monthly':return +i.mday>0;case'yearly':return +i.month>0;case'once':return!!i.date}return false}
+function isPayday(i,d){const day=d.getDate(),ld=new Date(d.getFullYear(),d.getMonth()+1,0).getDate();
+ switch(i.freq){case'weekly':return d.getDay()===+i.wday;case'quincenal':return day===15||day===ld;
+  case'catorcenal':{const diff=Math.round((d-new Date(i.anchor+'T12:00'))/864e5);return((diff%14)+14)%14===0}
+  case'monthly':return day===Math.min(+i.mday,ld);case'yearly':return d.getMonth()+1===+i.month&&day===Math.min(+i.mday||20,ld);case'once':return isoD(d)===i.date}return false}
+// días de pago después de 'desde' (sin incluirlo) y hasta 'hasta' (incluido), en formato AAAA-MM-DD
+function paydays(i,desde,hasta){const out=[];if(!sched(i))return out;const d=new Date(desde+'T12:00'),end=new Date(hasta+'T12:00');d.setDate(d.getDate()+1);let n=0;while(d<=end&&n<800){if(isPayday(i,d))out.push(isoD(d));d.setDate(d.getDate()+1);n++}return out}
+function schedLabel(i){switch(i.freq){case'weekly':return sched(i)?'Cada '+DIAS[+i.wday].toLowerCase():'Semanal';case'quincenal':return'Días 15 y último de mes';case'catorcenal':return sched(i)?'Cada 14 días':'Catorcenal';case'monthly':return sched(i)?'Día '+i.mday+' de cada mes':'Mensual';case'yearly':return(+i.mday||20)+' de '+MESL[(+i.month||12)-1];case'once':return i.date?'El '+i.date:'Una vez'}return FREQ[i.freq]?.l||''}
+// registra solos los ingresos cuyo día de pago ya llegó
+function autoPost(){if(!s)return 0;const td=today();let n=0;
+ s.incomes.forEach(i=>{if(i.auto===false||!sched(i))return;if(!i.posted){i.posted=td;n++;return}if(i.posted>=td)return;
+  paydays(i,i.posted,td).slice(-60).forEach(dt=>{const m={id:uid(),acct:1,src:'account',type:'income',name:i.name,cat:'',amount:+i.amount,date:dt,auto:i.id};applyMove(m,1);s.moves.push(m)});i.posted=td;n++});
+ if(n)persist();return n}
 function monthFlow(){
  const ym=thisYM(),mv=s.moves.filter(m=>m.date&&m.date.startsWith(ym)),sum=t=>mv.filter(m=>m.type===t).reduce((a,m)=>a+(+m.amount),0);
  const got=sum('income'),spent=sum('expense'),paid=sum('debtpay'),saved=sum('saving')-sum('withdraw');
  const cashSpent=mv.filter(m=>m.type==='expense'&&(!m.pay||m.pay==='cash'||m.pay==='debit')).reduce((a,m)=>a+(+m.amount),0);
  const inc=regIncome()+extraIncome(+ym.slice(0,4),+ym.slice(5)-1);
  const one=oneoffs(+ym.slice(0,4),+ym.slice(5)-1);
- const toGet=Math.max(0,inc-got),toSpend=Math.max(0,expTotal()+one-spent),toPay=Math.max(0,minsCash()-paid);
+ const now=new Date(),ld=new Date(now.getFullYear(),now.getMonth()+1,0).getDate(),remFrac=(ld-now.getDate())/ld,endM=isoD(new Date(now.getFullYear(),now.getMonth(),ld));
+ // por cobrar: solo los días de pago que faltan de mañana a fin de mes
+ const toGet=s.incomes.filter(i=>i.plan!==false).reduce((a,i)=>{if(sched(i))return a+paydays(i,today(),endM).length*(+i.amount);if(['yearly','once'].includes(i.freq))return a;return a+(+i.amount)*FREQ[i.freq].m*remFrac},0);
+ // por pagar: lo que queda del presupuesto, sin pasar de la parte proporcional a los días que faltan
+ const toSpend=Math.max(0,Math.min(expTotal()+one-spent,expTotal()*remFrac+Math.max(0,one-0))),toPay=Math.max(0,minsCash()-paid);
  const avail=(+s.cfg.account||0)+(+s.cfg.cash||0);
  return{got,spent,paid,saved,cashSpent,net:got-spent-paid-Math.max(0,saved),toGet,toSpend,toPay,avail,close:avail+toGet-toSpend-toPay}
 }
@@ -371,7 +390,7 @@ function rResumen(){
   ${fl.saved>0?`<div class="row"><span><span class="dot" style="background:${C.acc}"></span>Al ahorro</span><span class="v amt">−${money(fl.saved)}</span></div>`:''}
   <div class="row"><span class="t">Balance del mes</span><span class="v amt ${fl.net>=0?'pos':'neg'}" style="font-size:17px">${fl.net>=0?'+':'−'}${money(Math.abs(fl.net))}</span></div>
   <p class="label" style="margin:16px 0 4px">Lo que falta en ${mesN}</p>
-  <div class="row"><span>Por cobrar</span><span class="v amt pos">+${money(fl.toGet)}</span></div>
+  <div class="row"><span>Por cobrar <span style="color:var(--muted);font-size:12.5px">pagos que faltan</span></span><span class="v amt pos">+${money(fl.toGet)}</span></div>
   <div class="row"><span>Gastos fijos por pagar</span><span class="v amt">−${money(fl.toSpend)}</span></div>
   <div class="row"><span>Pagos mínimos por hacer</span><span class="v amt">−${money(fl.toPay)}</span></div>
   <div class="row"><span class="t">Te quedaría al cierre</span><span class="v amt ${fl.close>=0?'pos':'neg'}" style="font-size:17px">${money(fl.close)}</span></div>
@@ -404,13 +423,13 @@ function rMovs(){
   let last='',rows='';
   list.forEach(m=>{if(m.date!==last){last=m.date;const d=new Date(m.date+'T12:00');rows+=`<p class="label" style="margin:16px 2px 4px">${d.toLocaleDateString('es-MX',{weekday:'short',day:'numeric',month:'short'})}</p>`}
    const sign=m.type==='income'||m.type==='withdraw'?'+':'−',cls=m.type==='income'?'pos':'';
-   const lbl={income:'Ingreso',expense:(m.cat||'Gasto')+(m.pay?' · '+payLabel(m.pay)+(m.msiRef?' a MSI':''):''),debtpay:'Pago a deuda',saving:'Al ahorro',withdraw:'Del ahorro'}[m.type];
+   const lbl={income:m.auto?'Ingreso · automático':'Ingreso',expense:(m.cat||'Gasto')+(m.pay?' · '+payLabel(m.pay)+(m.msiRef?' a MSI':''):''),debtpay:'Pago a deuda',saving:'Al ahorro',withdraw:'Del ahorro'}[m.type];
    rows+=`<div class="card tap" data-mv="${m.id}" style="padding:12px 16px;margin-bottom:6px"><div class="row" style="padding:0;border:0"><div><div class="t">${esc(m.name||(m.type==='expense'?m.cat||'Gasto':lbl))}</div><div class="d">${esc(lbl)}</div></div><div class="v amt ${cls}">${sign}${money2(m.amount)}</div></div></div>`});
   const byPay={};mv.filter(m=>m.type==='expense').forEach(m=>{const k=!m.pay||m.pay==='cash'?'Efectivo':m.pay==='debit'?'Débito':'Crédito';byPay[k]=(byPay[k]||0)+(+m.amount)});
   const payRow=Object.keys(byPay).length?`<div class="card" style="padding:12px 16px"><p class="label" style="margin-bottom:8px">Gastos por forma de pago</p><div class="bar" style="margin:0 0 8px">${['Efectivo','Débito','Crédito'].filter(k=>byPay[k]).map((k,i)=>`<span style="width:${byPay[k]/spent*100}%;background:${[C.acc,C.exp,C.debt][['Efectivo','Débito','Crédito'].indexOf(k)]}"></span>`).join('')}</div><div class="legend" style="margin:0">${['Efectivo','Débito','Crédito'].filter(k=>byPay[k]).map(k=>`<span><span class="dot" style="background:${[C.acc,C.exp,C.debt][['Efectivo','Débito','Crédito'].indexOf(k)]}"></span>${k} <span class="amt">${money(byPay[k])}</span></span>`).join('')}</div></div>`:'';
   $('t-movs').innerHTML=seg+`<div class="grid2"><div class="card"><p class="label">Ingresos ${MES[+ym.slice(5)-1]}</p><p class="mid amt pos">${money(got)}</p></div><div class="card"><p class="label">Gastos ${MES[+ym.slice(5)-1]}</p><p class="mid amt">${money(spent)}</p></div></div>`+payRow+(rows||'<div class="empty">Toca + para anotar un gasto o un ingreso.</div>');
  }else{
-  const inc=s.incomes.map(i=>`<div class="row tap" data-inc="${i.id}"><div><div class="t">${esc(i.name)}</div><div class="d">${FREQ[i.freq].l}${i.freq==='yearly'&&i.month?' · '+MESL[i.month-1]:''}${i.freq==='once'&&i.date?' · '+esc(i.date):''}${i.plan===false?' · no cuenta en el plan':''}</div></div><div class="v amt pos">${money2(i.amount)}</div></div>`).join('');
+  const inc=s.incomes.map(i=>`<div class="row tap" data-inc="${i.id}"><div><div class="t">${esc(i.name)}</div><div class="d">${esc(schedLabel(i))}${!sched(i)?' · <span style="color:var(--warn)">sin día de pago, edítalo</span>':i.auto!==false?' · <span class="accc">se registra solo</span>':''}${i.plan===false?' · no cuenta en el plan':''}</div></div><div class="v amt pos">${money2(i.amount)}</div></div>`).join('');
   const exp=s.expenses.map(e=>`<div class="row tap" data-exp="${e.id}"><div><div class="t">${esc(e.name)}</div><div class="d">${esc(e.cat)} · ${FREQ[e.freq].l}${e.pay?' · '+esc(payLabel(e.pay)):''}</div></div><div class="v amt">${money2(e.amount)}</div></div>`).join('');
   const one=(s.oneoffs||[]).slice().sort((a,b)=>a.month.localeCompare(b.month)).map(o=>`<div class="row tap" data-one="${o.id}"><div><div class="t">${esc(o.name)}</div><div class="d">Solo ${monthName(o.month)}${o.pay?' · '+esc(payLabel(o.pay)):''}</div></div><div class="v amt">${money2(o.amount)}</div></div>`).join('');
   $('t-movs').innerHTML=seg+`
@@ -551,12 +570,24 @@ function moveSheet(m){openSheet({title:{income:'Ingreso',expense:'Gasto',debtpay
   if(m.type==='expense'&&m.msiRef){const d=s.debts.find(y=>y.id===String(m.pay).slice(5));if(d)d.msi=(d.msi||[]).filter(y=>y.id!==m.msiRef)}
   if(m.type==='saving')s.cfg.fund=Math.max(0,(+s.cfg.fund||0)-m.amount);if(m.type==='withdraw')s.cfg.fund=(+s.cfg.fund||0)+(+m.amount);
   s.moves=s.moves.filter(x=>x.id!==m.id)}})}
-function incSheet(i){const fq=[['weekly','Semanal'],['quincenal','Quincenal'],['monthly','Mensual'],['yearly','Una vez al año']];if(i&&!fq.some(f=>f[0]===i.freq))fq.push([i.freq,FREQ[i.freq].l]);
- openSheet({title:i?'Editar ingreso':'Ingreso fijo',focus:!i,v:i?{...i}:{freq:'weekly',month:12,plan:true},fields:[
+function incSheet(i){const fq=[['weekly','Semanal'],['quincenal','Quincenal'],['catorcenal','Catorcenal'],['monthly','Mensual'],['yearly','Una vez al año'],['once','Una sola vez']];
+ openSheet({title:i?'Editar ingreso':'Ingreso fijo',focus:!i,v:i?{wday:5,mday:15,auto:true,...i,auto:i.auto!==false}:{freq:'weekly',wday:5,mday:15,month:12,plan:true,auto:true},fields:[
  {k:'name',label:'Concepto',ph:'Ej. Sueldo neto, aguinaldo'},{k:'amount',type:'money',label:'Monto neto (lo que te depositan)'},
- {k:'freq',type:'select',label:'Cada cuándo',options:fq},{k:'month',type:'select',label:'Mes en que llega',options:MESL.map((m,j)=>[j+1,m[0].toUpperCase()+m.slice(1)]),when:v=>v.freq==='yearly'},
- {k:'date',type:'date',label:'Fecha',when:v=>v.freq==='once'},{k:'plan',type:'check',label:'Contar con este ingreso en el plan'}],
- save:v=>{const a=amount(v.amount);if(!(v.name||'').trim()||!a)return'Escribe concepto y monto.';const x={id:i?.id||uid(),name:v.name.trim(),amount:a,freq:v.freq,month:+v.month||12,date:v.date||'',plan:!!v.plan};s.incomes=i?s.incomes.map(y=>y.id===i.id?x:y):[...s.incomes,x]},
+ {k:'freq',type:'select',label:'Cada cuándo',options:fq},
+ {k:'wday',type:'select',label:'¿Qué día te pagan?',options:[1,2,3,4,5,6,0].map(d=>[d,DIAS[d]]),when:v=>v.freq==='weekly'},
+ {k:'anchor',type:'date',label:'Fecha de algún día de pago',when:v=>v.freq==='catorcenal'},
+ {k:'month',type:'select',label:'Mes en que llega',options:MESL.map((m,j)=>[j+1,m[0].toUpperCase()+m.slice(1)]),when:v=>v.freq==='yearly'},
+ {k:'mday',type:'number',label:'Día del mes en que llega',when:v=>v.freq==='monthly'||v.freq==='yearly'},
+ {k:'date',type:'date',label:'Fecha',when:v=>v.freq==='once'},
+ {k:'nq',type:'note',text:v=>v.freq==='quincenal'?'Se toma el día 15 y el último día de cada mes.':''},
+ {k:'auto',type:'check',label:'Registrarlo solo el día de pago (entra a tu cuenta)'},
+ {k:'na',type:'note',text:v=>v.auto?'A partir de mañana, cada día de pago se anota solo como ingreso y se suma a tu cuenta. Lo de hoy o antes regístralo tú si no lo has hecho.':''},
+ {k:'plan',type:'check',label:'Contar con este ingreso en el plan'}],
+ save:v=>{const a=amount(v.amount);if(!(v.name||'').trim()||!a)return'Escribe concepto y monto.';
+  if(v.freq==='catorcenal'&&!v.anchor)return'Pon la fecha de algún día de pago.';if(v.freq==='once'&&!v.date)return'Pon la fecha.';
+  const md=Math.min(31,Math.max(1,Math.round(+v.mday||15)));
+  const x={id:i?.id||uid(),name:v.name.trim(),amount:a,freq:v.freq,wday:v.freq==='weekly'?+v.wday:undefined,anchor:v.freq==='catorcenal'?v.anchor:'',mday:['monthly','yearly'].includes(v.freq)?md:undefined,month:+v.month||12,date:v.date||'',plan:!!v.plan,auto:!!v.auto,posted:today()};
+  s.incomes=i?s.incomes.map(y=>y.id===i.id?x:y):[...s.incomes,x]},
  del:i?()=>{s.incomes=s.incomes.filter(y=>y.id!==i.id)}:null})}
 function expSheet(e,one){const fq=[['weekly','Semanal'],['quincenal','Quincenal'],['monthly','Mensual'],['bimonthly','Bimestral'],['yearly','Anual'],['onemonth','Solo un mes']];if(e&&!fq.some(f=>f[0]===e.freq))fq.push([e.freq,FREQ[e.freq].l]);
  const v0=one?{name:one.name,amount:one.amount,freq:'onemonth',month:one.month,cat:CATS[CATS.length-1],pay:one.pay||'cash'}:e?{pay:'cash',...e}:{freq:'monthly',cat:CATS[0],month:thisYM(),pay:'cash'};
@@ -672,7 +703,7 @@ const lock=()=>{s=null;KEY=null;location.reload()};
 $('lockNow').onclick=()=>saving.then(lock);
 ['click','touchstart','keydown','scroll'].forEach(ev=>addEventListener(ev,()=>last=Date.now(),{passive:true}));
 setInterval(()=>{if(s&&Date.now()-last>(s.cfg.lockMin||3)*6e4)saving.then(lock)},15e3);
-document.addEventListener('visibilitychange',()=>{if(!s)return;if(document.hidden){hiddenAt=Date.now();document.body.classList.add('priv')}else{if(Date.now()-hiddenAt>Math.min(60e3,(s.cfg.lockMin||3)*6e4))saving.then(lock);else if(!s.cfg.privDefault)document.body.classList.remove('priv')}});
+document.addEventListener('visibilitychange',()=>{if(!s)return;if(document.hidden){hiddenAt=Date.now();document.body.classList.add('priv')}else{if(Date.now()-hiddenAt>Math.min(60e3,(s.cfg.lockMin||3)*6e4))saving.then(lock);else{if(!s.cfg.privDefault)document.body.classList.remove('priv');if(autoPost())render()}}});
 $('sLock').onchange=()=>{s.cfg.lockMin=+$('sLock').value;persist()};
 $('sPriv').onchange=()=>{s.cfg.privDefault=$('sPriv').checked;persist()};
 
@@ -706,7 +737,7 @@ addEventListener('keydown',e=>{if(s)return;if(/^\d$/.test(e.key))key(e.key);else
 function start(){
  if(!s.cfg.v7){s.cfg.v7=1;s.cfg.mode='balanced';s.cfg.useCash=false;if(s.cfg.strategy!=='snowball')s.cfg.strategy='auto';persist()}
  document.body.classList.add('unlocked');$('tabbar').hidden=false;if(s.cfg.privDefault)document.body.classList.add('priv');last=Date.now();
- if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});render()}
+ if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});autoPost();render()}
 
 /* ---------- ajustes: PIN, respaldo, borrar ---------- */
 $('changePin').onclick=async()=>{const cur=prompt('PIN actual');if(cur==null)return;try{const box=JSON.parse(localStorage.getItem(STORE));await open(box,await derive(cur,ub64(box.salt)))}catch(e){return alert('PIN actual incorrecto.')}
